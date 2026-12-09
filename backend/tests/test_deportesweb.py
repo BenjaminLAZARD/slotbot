@@ -114,3 +114,17 @@ def test_menu_payload_and_json_after_read_the_page_scripts():
 def test_open_data_names_and_addresses_match_the_booking_site():
     assert _key("Centro Deportivo Municipal Marqués de Samaranch") == _key("Marqués de Samaranch")
     assert _plain_address("Calle X, 99 (Moncloa - Aravaca), 28023, Madrid") == "Calle X, 99, 28023, Madrid"
+
+
+def test_summary_says_what_an_unexpected_answer_contained():
+    from slotbot.providers.deportesweb import Delta, summary
+
+    delta = Delta(
+        panels={
+            "uCarritoConfirmar_uModal_uplModal": "<div><b>Acepte las condiciones</b> de uso</div>",
+            "uCarritoConfirmar_uAlert_uplAlert": "",
+        },
+        scripts=["$('#m').append('¿Desea continuar?');"],
+    )
+    assert summary(delta) == "uplModal: Acepte las condiciones de uso | script: ¿Desea continuar?"
+    assert summary(Delta()) == "empty answer"

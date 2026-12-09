@@ -453,4 +453,16 @@ def _menu_payload(text: str, menu_code: str) -> dict[str, Any]:
 
 def alert_text(delta: Delta) -> str:
     alert = next((v for k, v in delta.panels.items() if k.endswith("uAlert_uplAlert")), "")
-    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html.unescape(alert))).strip(" x")
+    return _visible(alert).strip(" x")
+
+
+def summary(delta: Delta, limit: int = 600) -> str:
+    """What a postback answered, readably: which panels it redrew with what text, and its scripts'
+    messages. For the log when the site does something the bot doesn't expect."""
+    parts = [f"{key.rsplit('_', 1)[-1]}: {text}" for key, v in delta.panels.items() if (text := _visible(v))]
+    parts += [f"script: {' / '.join(texts)}" for sc in delta.scripts if (texts := page_texts(sc))]
+    return (" | ".join(parts) or "empty answer")[:limit]
+
+
+def _visible(fragment: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html.unescape(fragment))).strip()

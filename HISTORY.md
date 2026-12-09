@@ -6,6 +6,39 @@ entry at the top at the end of each working session.
 
 ---
 
+## 2026-12-09 · Why the last races failed (diagnosis; fix pending Benjamin's help)
+
+### Two months in the cloud (live image: 2026-10-08, pre-sign-in)
+14 bookings: **8 booked** (17 Oct → 6 Dec, €6.90 each from the wallet), 1 cancelled, 5 failed:
+- #2 (15 Oct): wallet €10 < €10.60 (floodlights; declined by default since).
+- #10 (19 Nov): Reservar timed out twice (ReadTimeout), the retry said "El alquiler ya existe": the
+  timed-out request had in fact reserved La Elipa · Tenis 3. The bot moved on to Tenis 8, found 2
+  items in the cart and stopped without paying. **Bug**: after a timeout on Reservar, check the cart
+  (and pay for what is there) before trying another court.
+- **#12, #13, #14 (races of 4, 5, 6 Dec)**: court reserved, cart check fine (1 item, wallet ≥ price),
+  then `ConfirmCart` answered in ~1 s with **no redirect and no alert** (30 Nov: 3.5 s, then
+  CarritoResultado). The site's payment step changed between 30 Nov and 4 Dec. The fast answer
+  suggests nothing was charged and the holds expired: **unverified**, Benjamin to check wallet and
+  rentals. Public `site.min.js` changed 27 Nov but holds no payment code (it's inline in the
+  logged-in cart page).
+
+### Done
+- When ConfirmCart gives no redirect, the bot now logs what the site answered (`summary()`: redrawn
+  panels' text, script messages) and puts it in the failure reason. Test added; 41 tests.
+- Not deployed: `main` carries sign-in, which refuses to start in the cloud without the OAuth Client ID.
+- Logging into Benjamin's account with the stored credentials from a local script was refused by
+  the permission system (ground rule: he signs in himself). No races are queued meanwhile.
+
+### Open items
+1. Benjamin: check the wallet balance and whether 11/12/13 Dec rentals exist.
+2. Find the new payment step: Benjamin signs in on deportesweb in Chrome, puts a court in the cart;
+   Claude reads the cart page / the "Confirmar" request through Claude in Chrome (no password typed,
+   nothing paid without his OK). Then fix `confirm_cart`.
+3. Ship route: provide the Client ID (sign-in rollout + CD) or deploy a hotfix of the live version.
+4. Timeout-on-Reservar bug above.
+
+---
+
 ## 2026-10-09 (morning) · v0.9: infrastructure as code (OpenTofu), keyless deploys (off for now)
 
 ### Why

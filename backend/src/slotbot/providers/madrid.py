@@ -11,6 +11,7 @@ Venues are the centres the booking site lists for tennis (anonymous access), pla
 the city's open-data coordinates, or by geocoding their address when open data has no match.
 """
 
+import logging
 import re
 import unicodedata
 from datetime import date, datetime, time, timedelta
@@ -30,8 +31,10 @@ from slotbot.providers.deportesweb import (
     alert_text,
     page_texts,
     parse_cart,
+    summary,
 )
 
+log = logging.getLogger(__name__)
 OPEN_DATA = "https://datos.madrid.es/egob/catalogo/200186-0-polideportivos.json"
 SLOT_LENGTH = timedelta(minutes=60)  # usage "Tenis 60 minutos"
 
@@ -164,7 +167,9 @@ class MadridSession:
 
         paid = await self._web.confirm_cart(WALLET)
         if not paid.redirect:
-            raise AbortRace(f"payment refused: {alert_text(paid) or 'no confirmation'}")
+            # Seen from 2026-12-04: no redirect and no alert. Keep what the site said instead.
+            log.warning("ConfirmCart: no redirect; the site answered: %s", summary(paid, 4000))
+            raise AbortRace(f"payment refused: {alert_text(paid) or summary(paid, 300)}")
         await self._web.follow(paid)
         texts = page_texts(self._web.html)
         if "Confirmado" not in texts:
