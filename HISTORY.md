@@ -6,6 +6,45 @@ entry at the top at the end of each working session.
 
 ---
 
+## 2026-12-11 · Payment fixed in code: the cart's postback target had moved
+
+### Cause (found on the live site through Claude in Chrome, Benjamin signed in himself)
+- The cart page's "Confirmar la compra" now posts to the page-wide panel `uAlert_uplAlert` with
+  `controlID: "ContentFixedSection_uCarritoConfirmar"`. The bot still posted to
+  `ContentFixedSection_uCarritoConfirmar_uAlert_uplAlert`, **which no longer exists on the page**:
+  ASP.NET ignores a postback to an unknown control, hence the instant empty answer of 4–6 Dec.
+  The grid steps had already used the new style since October; the cart moved between 30 Nov and 4 Dec.
+- The same request now also carries the receipt's recipient ("Datos de envío del justificante"):
+  `print_copies` (null on the web), `person_firstname`, `person_lastname`, `identifier` (e-mail),
+  `repeat_identifier`. The server prefills them in the cart page's `var supportingData = {...}`.
+- Choosing "Monedero" is still client-side only (payment type/code 5/5, no postback).
+- The websocket scripts on the page (`websockets.min.js`, `i2a.websockets.min.js`) are for the
+  centres' desk card terminals and printers (`ws://localhost:4649`), not web payments.
+- Account check (wallet movements, times in UTC): **nothing was charged at the failed races**;
+  wallet €13.80. 12 Dec 10:00 Concepción Tenis 1 was booked by hand on 7 Dec (13 Dec 16:00 too,
+  since cancelled and refunded on 11 Dec).
+- New on the site: "ALQUILER HASTA LAS 15 HORAS" discount, -€2.75 (a 14:00 court costs €4.15).
+
+### Done
+- `confirm_cart(payment, receipt)` sends what the page sends; `parse_cart` reads `Cart.receipt`
+  from `supportingData` (empty on a page without the form). Tests: receipt parsing, the exact
+  ConfirmCart request (target, controlID, args). 43 tests.
+- Cancel flow: `Consultar` now also sends `personCode`, as the rentals page does (RefundCart's
+  target is unchanged). Not exercised.
+- Test carts: one 17 Dec 14:00 court reserved twice to read the cart page, emptied each time; nothing
+  paid.
+- **Not verified end to end**: no payment was made with the new request. The first real race (or a
+  deliberate test booking) is the proof.
+
+### Open items
+1. Ship it: hotfix of the live version (`0b939d3` + `backend/src/slotbot/providers` from main), or the
+   sign-in rollout (needs the OAuth Client ID). Then one real booking to verify.
+2. Timeout-on-Reservar bug (2026-12-09 entry, #10).
+3. When a race fails on an empty answer, a likely cause is a postback target that moved: compare the
+   page's `__doPostBack(...)` calls with deportesweb.py.
+
+---
+
 ## 2026-12-09 · Why the last races failed (diagnosis; fix pending Benjamin's help)
 
 ### Two months in the cloud (live image: 2026-10-08, pre-sign-in)

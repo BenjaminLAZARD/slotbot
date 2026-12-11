@@ -165,9 +165,9 @@ class MadridSession:
                 f"wallet {cart.wallet} € < price {cart.total} €: the slot waits unpaid in your cart"
             )
 
-        paid = await self._web.confirm_cart(WALLET)
+        paid = await self._web.confirm_cart(WALLET, cart.receipt)
         if not paid.redirect:
-            # Seen from 2026-12-04: no redirect and no alert. Keep what the site said instead.
+            # E.g. 2026-12-04..06, when the cart's postback target had moved: no redirect, no alert.
             log.warning("ConfirmCart: no redirect; the site answered: %s", summary(paid, 4000))
             raise AbortRace(f"payment refused: {alert_text(paid) or summary(paid, 300)}")
         await self._web.follow(paid)

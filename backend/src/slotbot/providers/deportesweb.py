@@ -11,7 +11,14 @@ Flow for one tennis day:
     Home -> SelectSubmenu "Deportes de raqueta" -> SelectMenu "Pista de tenis" -> redirect
     ReservaEspacios?token=... -> SelectFacility -> Seleccionar (usage) -> Continuar (date) -> grid
     grid: pick cells into hdnCuadrante -> Reservar -> CarritoConfirmar (cart)
-    cart: ConfirmCart with the wallet (payment type 5) -> CarritoResultado ("Confirmado")
+    cart: ConfirmCart with the wallet (payment type 5) and the receipt's recipient
+          -> CarritoResultado ("Confirmado")
+
+Controls post either to their own alert panel ("ContentFixedSection_uLogin_uAlert_uplAlert") or,
+in the newer style, to the page-wide "uAlert_uplAlert" with a `controlID` naming the control. The
+site moves controls from the first style to the second without notice: a postback to a panel that
+no longer exists is silently ignored (an empty answer, nothing done). The cart moved between
+2026-11-30 and 2026-12-04, which broke payment until 2026-12-11.
 """
 
 import html
@@ -105,6 +112,7 @@ class Cart:
     total: float | None
     wallet: float | None  # available wallet balance, None if the wallet is not offered
     texts: tuple[str, ...]
+    receipt: dict[str, Any] = field(default_factory=dict)  # ConfirmCart's receipt arguments
 
 
 def page_texts(page_html: str) -> list[str]:
@@ -136,7 +144,35 @@ def parse_cart(page_html: str) -> Cart:
     # Each item has one code but is written twice in the page's script (two layouts), so count codes.
     codes = set(_ITEM_CODE.findall(page_html))
     items = len(codes) if codes else (texts.count("Inicio") + 1) // 2
-    return Cart(items, euros(after("Total")), euros(after("Saldo disponible")), tuple(texts))
+    return Cart(
+        items,
+        euros(after("Total")),
+        euros(after("Saldo disponible")),
+        tuple(texts),
+        receipt_args(page_html),
+    )
+
+
+def receipt_args(page_html: str) -> dict[str, Any]:
+    """Who gets the e-mailed receipt, as the cart page's "Confirmar la compra" sends it.
+
+    Since 2026-12 the cart page has a "Datos de envío del justificante" form (name, surname, e-mail)
+    that the server prefills with the account's details in a script, `var supportingData = {...}`.
+    The e-mail is typed twice only when the site leaves it editable (`identifierLocked` false).
+    `print_copies` is for printers at the centres' desks: always null on the web (receipt mode 1).
+    Empty if the page has no such form, as before December.
+    """
+    if "var supportingData" not in page_html:
+        return {}
+    data = json_after(page_html, "var supportingData")
+    identifier = data.get("identifier") or ""
+    return {
+        "print_copies": None,
+        "person_firstname": data.get("firstname") or "",
+        "person_lastname": data.get("lastname") or "",
+        "identifier": identifier,
+        "repeat_identifier": "" if data.get("identifierLocked", True) else identifier,
+    }
 
 
 def parse_delta(text: str) -> Delta:
@@ -412,10 +448,10 @@ class DeportesWeb:
                 {"action": "SelectMenu", "args": MENU_MY_RENTALS},
             )
         )
-        consult = {
+        consult = {  # the rentals page also sends personCode (seen 2026-12-11)
             "controlID": "ContentSection_uAlquileres",
             "action": "Consultar",
-            "args": {"cartCode": int(cart_code)},
+            "args": {"cartCode": int(cart_code), "personCode": self.person_code},
         }
         before = page_texts((await self.postback("uAlert_uplAlert", consult)).text)
         if "Anulado" in before:
@@ -432,11 +468,19 @@ class DeportesWeb:
         refund = next((t for t in after if t.startswith("Devolución")), "")
         return f"cancelled on deportesweb (cart {cart_code}); {refund or 'refund'} to the wallet"
 
-    async def confirm_cart(self, payment: dict[str, str]) -> Delta:
-        """Press "Confirmar la compra" on the cart page; on success the site redirects to the result."""
+    async def confirm_cart(self, payment: dict[str, str], receipt: dict[str, Any]) -> Delta:
+        """Press "Confirmar la compra" on the cart page; on success the site redirects to the result.
+
+        Same request as the page's own script (2026-12-11): the page-wide alert panel with the
+        cart's controlID, the payment method, then the receipt fields (`Cart.receipt`).
+        """
         return await self.postback(
-            "ContentFixedSection_uCarritoConfirmar_uAlert_uplAlert",
-            {"action": "ConfirmCart", "args": payment},
+            "uAlert_uplAlert",
+            {
+                "controlID": "ContentFixedSection_uCarritoConfirmar",
+                "action": "ConfirmCart",
+                "args": {**payment, **receipt},
+            },
         )
 
 
