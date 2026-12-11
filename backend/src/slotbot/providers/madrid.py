@@ -11,6 +11,7 @@ Venues are the centres the booking site lists for tennis (anonymous access), pla
 the city's open-data coordinates, or by geocoding their address when open data has no match.
 """
 
+import logging
 import re
 import unicodedata
 from datetime import date, datetime, time, timedelta
@@ -30,8 +31,10 @@ from slotbot.providers.deportesweb import (
     alert_text,
     page_texts,
     parse_cart,
+    summary,
 )
 
+log = logging.getLogger(__name__)
 OPEN_DATA = "https://datos.madrid.es/egob/catalogo/200186-0-polideportivos.json"
 SLOT_LENGTH = timedelta(minutes=60)  # usage "Tenis 60 minutos"
 
@@ -48,7 +51,7 @@ class MadridTennis:
         geocoder: Geocoder,
         opens_at: str = "00:00",
         days_before: int = 6,
-        light: bool = True,
+        light: bool = False,
     ):
         self._http = http
         self._geocoder = geocoder
@@ -162,9 +165,11 @@ class MadridSession:
                 f"wallet {cart.wallet} € < price {cart.total} €: the slot waits unpaid in your cart"
             )
 
-        paid = await self._web.confirm_cart(WALLET)
+        paid = await self._web.confirm_cart(WALLET, cart.receipt)
         if not paid.redirect:
-            raise AbortRace(f"payment refused: {alert_text(paid) or 'no confirmation'}")
+            # E.g. 2026-12-04..06, when the cart's postback target had moved: no redirect, no alert.
+            log.warning("ConfirmCart: no redirect; the site answered: %s", summary(paid, 4000))
+            raise AbortRace(f"payment refused: {alert_text(paid) or summary(paid, 300)}")
         await self._web.follow(paid)
         texts = page_texts(self._web.html)
         if "Confirmado" not in texts:

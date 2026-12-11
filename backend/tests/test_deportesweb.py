@@ -1,8 +1,15 @@
 """Offline tests for the deportesweb.madrid.es protocol helpers, on snippets shaped like real responses."""
 
 import json
+from urllib.parse import parse_qs
+
+import httpx
 
 from slotbot.providers.deportesweb import (
+    BASE,
+    WALLET,
+    DeportesWeb,
+    Page,
     _menu_payload,
     form_fields,
     grid_cells,
@@ -44,6 +51,50 @@ def test_cart_page_reads_items_total_and_wallet_balance():
     assert parse_cart(twice).items == 1
     assert "16:30" in cart.texts
     assert parse_cart("$a.append('Total'); $b.append('6,90 €')").wallet is None  # wallet not offered
+
+
+def test_cart_page_reads_who_gets_the_receipt():
+    # Shaped like CarritoConfirmar on 2026-12-11: the server prefills the receipt form in a script.
+    page = (
+        "function ContentFixedSection_uCarritoConfirmar_callbackActualizar() {\n"
+        'var supportingData = {"context":"[\\u0022gab\\u0022,\\u0022gcd\\u0022]","visible":true,'
+        '"personLocked":true,"identifierLocked":true,"firstname":"Ana","lastname":"García",'
+        '"identifier":"ana@example.com"};\n'
+        "var $supportingData = $('#ContentFixedSection_uCarritoConfirmar_divSupportingData');"
+    )
+    assert parse_cart(page).receipt == {
+        "print_copies": None,
+        "person_firstname": "Ana",
+        "person_lastname": "García",
+        "identifier": "ana@example.com",
+        "repeat_identifier": "",
+    }
+    editable = page.replace('"identifierLocked":true', '"identifierLocked":false')
+    assert parse_cart(editable).receipt["repeat_identifier"] == "ana@example.com"
+    assert parse_cart("$a.append('Total'); $b.append('6,90 €')").receipt == {}  # pre-December page
+
+
+async def test_confirm_cart_posts_like_the_cart_page():
+    sent: list[dict[str, list[str]]] = []
+
+    def site(request: httpx.Request) -> httpx.Response:
+        sent.append(parse_qs(request.content.decode()))
+        return httpx.Response(200, text=delta(("pageRedirect", "", "%2fCarritoResultado")))
+
+    web = DeportesWeb()
+    web._http = httpx.AsyncClient(transport=httpx.MockTransport(site))
+    web.page = Page(f"{BASE}Modulos/VentaServicios/CarritoConfirmar", {"__VIEWSTATE": "v"})
+    receipt = {"print_copies": None, "person_firstname": "Ana", "identifier": "ana@example.com"}
+    paid = await web.confirm_cart(WALLET, receipt)
+
+    assert paid.redirect == "/CarritoResultado"
+    form = sent[0]
+    assert form["__EVENTTARGET"] == ["uAlert_uplAlert"]  # not the cart's own panel, gone since Dec
+    assert json.loads(form["__EVENTARGUMENT"][0]) == {
+        "controlID": "ContentFixedSection_uCarritoConfirmar",
+        "action": "ConfirmCart",
+        "args": {"payment_method_type": "5", "payment_method_code": "5", **receipt},
+    }
 
 
 def test_result_page_texts_carry_confirmation_and_operation():
@@ -114,3 +165,17 @@ def test_menu_payload_and_json_after_read_the_page_scripts():
 def test_open_data_names_and_addresses_match_the_booking_site():
     assert _key("Centro Deportivo Municipal Marqués de Samaranch") == _key("Marqués de Samaranch")
     assert _plain_address("Calle X, 99 (Moncloa - Aravaca), 28023, Madrid") == "Calle X, 99, 28023, Madrid"
+
+
+def test_summary_says_what_an_unexpected_answer_contained():
+    from slotbot.providers.deportesweb import Delta, summary
+
+    delta = Delta(
+        panels={
+            "uCarritoConfirmar_uModal_uplModal": "<div><b>Acepte las condiciones</b> de uso</div>",
+            "uCarritoConfirmar_uAlert_uplAlert": "",
+        },
+        scripts=["$('#m').append('¿Desea continuar?');"],
+    )
+    assert summary(delta) == "uplModal: Acepte las condiciones de uso | script: ¿Desea continuar?"
+    assert summary(Delta()) == "empty answer"
